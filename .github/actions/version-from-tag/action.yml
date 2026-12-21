@@ -1,0 +1,51 @@
+name: 'Version From Tag'
+description: 'Resolves a package version from an explicit value, or from a tag such as v1.2.3 (the leading v is removed)'
+
+inputs:
+  version:
+    description: 'Explicit version. When set, it wins over the tag.'
+    required: false
+    default: ''
+  ref-name:
+    description: 'Tag or branch name to read the version from'
+    required: false
+    default: ${{ github.ref_name }}
+  fallback-version:
+    description: 'Version used when the ref is not a version tag. Empty keeps the version set in the project.'
+    required: false
+    default: ''
+
+outputs:
+  version:
+    description: 'Resolved version, such as 1.2.3 or 1.2.3-beta.1. Empty when no version applies.'
+    value: ${{ steps.resolve.outputs.version }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Resolve version
+      id: resolve
+      shell: bash
+      env:
+        EXPLICIT_VERSION: ${{ inputs.version }}
+        REF_NAME: ${{ inputs.ref-name }}
+        FALLBACK_VERSION: ${{ inputs.fallback-version }}
+      run: |
+        SEMVER='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+
+        if [ -n "$EXPLICIT_VERSION" ]; then
+          VERSION="${EXPLICIT_VERSION#v}"
+        elif [[ "${REF_NAME#v}" =~ $SEMVER ]]; then
+          VERSION="${REF_NAME#v}"
+        else
+          VERSION="$FALLBACK_VERSION"
+          echo "::notice::'$REF_NAME' is not a version tag, using '${VERSION:-the project version}'"
+        fi
+
+        if [ -n "$VERSION" ] && ! [[ "$VERSION" =~ $SEMVER ]]; then
+          echo "::error::'$VERSION' is not a valid semantic version"
+          exit 1
+        fi
+
+        echo "Resolved version: ${VERSION:-<project version>}"
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"

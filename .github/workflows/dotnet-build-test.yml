@@ -43,6 +43,11 @@ on:
         required: false
         type: string
         default: ''
+      version:
+        description: 'Version stamped into the assemblies. Empty: taken from a tag such as v1.2.3'
+        required: false
+        type: string
+        default: ''
       runner:
         description: 'GitHub runner to use'
         required: false
@@ -55,6 +60,9 @@ on:
       test-results:
         description: 'Test results summary'
         value: ${{ jobs.build.outputs.test-results }}
+      version:
+        description: 'Version the build was stamped with'
+        value: ${{ jobs.build.outputs.version }}
 
 jobs:
   build:
@@ -63,11 +71,18 @@ jobs:
     outputs:
       success: ${{ steps.build-status.outputs.success }}
       test-results: ${{ steps.test-status.outputs.results }}
+      version: ${{ steps.version.outputs.version }}
     
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
       
+      - name: Resolve version
+        id: version
+        uses: aik0n/ci-cd-hub/.github/actions/version-from-tag@main
+        with:
+          version: ${{ inputs.version }}
+
       - name: Setup .NET
         uses: aik0n/ci-cd-hub/.github/actions/dotnet-setup@main
         with:
@@ -85,6 +100,7 @@ jobs:
         with:
           project-path: ${{ inputs.project-path }}
           configuration: ${{ inputs.build-configuration }}
+          version: ${{ steps.version.outputs.version }}
           no-restore: 'true'
       
       - name: Set build status

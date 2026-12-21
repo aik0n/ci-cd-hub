@@ -1,9 +1,9 @@
 name: 'Restore .NET Dependencies'
-description: 'Restores NuGet packages for a .NET project'
+description: 'Restores NuGet packages for a .NET project or solution'
 
 inputs:
   project-path:
-    description: 'Path to the project or solution file'
+    description: 'Path to a project or solution file, or to a folder that contains one'
     required: false
     default: '.'
   verbosity:
@@ -16,7 +16,9 @@ runs:
   steps:
     - name: Restore dependencies
       shell: bash
-      working-directory: ${{ inputs.project-path }}
+      env:
+        PROJECT_PATH: ${{ inputs.project-path }}
+        VERBOSITY: ${{ inputs.verbosity }}
       run: |
-        echo "Restoring dependencies for: ${{ inputs.project-path }}"
-        dotnet restore --verbosity ${{ inputs.verbosity }}
+        echo "Restoring dependencies for: $PROJECT_PATH"
+        dotnet restore "$PROJECT_PATH" --verbosity "$VERBOSITY"

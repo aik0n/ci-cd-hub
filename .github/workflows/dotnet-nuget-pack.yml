@@ -1,0 +1,149 @@
+name: '.NET NuGet Pack'
+
+# Reusable workflow: restores, builds and packs a .NET project into NuGet
+# packages, then uploads them as a workflow artifact. Optionally pushes them
+# to a NuGet feed. Works for class libraries and for ASP.NET Core apps
+# (set force-packable: true for Microsoft.NET.Sdk.Web projects).
+
+on:
+  workflow_call:
+    inputs:
+      dotnet-version:
+        description: '.NET SDK version'
+        required: false
+        type: string
+        default: '8.0.x'
+      project-path:
+        description: 'Project or solution to pack (file, or folder that contains one)'
+        required: false
+        type: string
+        default: '.'
+      build-configuration:
+        description: 'Build configuration'
+        required: false
+        type: string
+        default: 'Release'
+      package-version:
+        description: 'Package version. Empty: taken from a tag such as v1.2.3'
+        required: false
+        type: string
+        default: ''
+      force-packable:
+        description: 'Pass -p:IsPackable=true (needed for ASP.NET Core projects)'
+        required: false
+        type: boolean
+        default: false
+      include-symbols:
+        description: 'Also create symbol packages (.snupkg)'
+        required: false
+        type: boolean
+        default: false
+      pack-extra-args:
+        description: 'Extra arguments for dotnet pack'
+        required: false
+        type: string
+        default: ''
+      artifact-name:
+        description: 'Name of the uploaded artifact that holds the packages'
+        required: false
+        type: string
+        default: 'nuget-packages'
+      artifact-retention-days:
+        description: 'Days to keep the uploaded packages'
+        required: false
+        type: number
+        default: 30
+      push-package:
+        description: 'Push the packages to nuget-source (needs the nuget-api-key secret)'
+        required: false
+        type: boolean
+        default: false
+      nuget-source:
+        description: 'NuGet feed URL used when push-package is true'
+        required: false
+        type: string
+        default: 'https://api.nuget.org/v3/index.json'
+      runner:
+        description: 'GitHub runner to use'
+        required: false
+        type: string
+        default: 'ubuntu-latest'
+    secrets:
+      nuget-api-key:
+        description: 'API key for the NuGet feed. Needed only when push-package is true.'
+        required: false
+    outputs:
+      package-version:
+        description: 'Version the packages were created with'
+        value: ${{ jobs.pack.outputs.package-version }}
+      artifact-name:
+        description: 'Name of the artifact that holds the packages'
+        value: ${{ jobs.pack.outputs.artifact-name }}
+
+jobs:
+  pack:
+    name: Pack NuGet
+    runs-on: ${{ inputs.runner }}
+    outputs:
+      package-version: ${{ steps.version.outputs.version }}
+      artifact-name: ${{ inputs.artifact-name }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Resolve package version
+        id: version
+        uses: aik0n/ci-cd-hub/.github/actions/version-from-tag@main
+        with:
+          version: ${{ inputs.package-version }}
+
+      - name: Setup .NET
+        uses: aik0n/ci-cd-hub/.github/actions/dotnet-setup@main
+        with:
+          dotnet-version: ${{ inputs.dotnet-version }}
+          cache-dependencies: 'true'
+
+      - name: Restore dependencies
+        uses: aik0n/ci-cd-hub/.github/actions/dotnet-restore@main
+        with:
+          project-path: ${{ inputs.project-path }}
+
+      - name: Build project
+        uses: aik0n/ci-cd-hub/.github/actions/dotnet-build@main
+        with:
+          project-path: ${{ inputs.project-path }}
+          configuration: ${{ inputs.build-configuration }}
+          version: ${{ steps.version.outputs.version }}
+          no-restore: 'true'
+
+      - name: Pack NuGet package
+        id: pack
+        uses: aik0n/ci-cd-hub/.github/actions/dotnet-pack@main
+        with:
+          project-path: ${{ inputs.project-path }}
+          configuration: ${{ inputs.build-configuration }}
+          version: ${{ steps.version.outputs.version }}
+          output-directory: 'artifacts/packages'
+          no-build: 'true'
+          force-packable: ${{ inputs.force-packable }}
+          include-symbols: ${{ inputs.include-symbols }}
+          extra-args: ${{ inputs.pack-extra-args }}
+
+      - name: Upload NuGet packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: |
+            artifacts/packages/*.nupkg
+            artifacts/packages/*.snupkg
+          if-no-files-found: error
+          retention-days: ${{ inputs.artifact-retention-days }}
+
+      - name: Push NuGet packages
+        if: inputs.push-package
+        uses: aik0n/ci-cd-hub/.github/actions/nuget-push@main
+        with:
+          package-path: 'artifacts/packages/*.nupkg'
+          nuget-source: ${{ inputs.nuget-source }}
+          api-key: ${{ secrets.nuget-api-key }}

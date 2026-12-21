@@ -3,7 +3,7 @@ description: 'Builds a .NET project or solution'
 
 inputs:
   project-path:
-    description: 'Path to the project or solution file'
+    description: 'Path to a project or solution file, or to a folder that contains one'
     required: false
     default: '.'
   configuration:
@@ -22,6 +22,10 @@ inputs:
     description: 'MSBuild verbosity level'
     required: false
     default: 'minimal'
+  version:
+    description: 'Version stamped into the assemblies (-p:Version). Empty keeps the project version.'
+    required: false
+    default: ''
 
 outputs:
   build-path:
@@ -34,19 +38,29 @@ runs:
     - name: Build project
       id: build
       shell: bash
-      working-directory: ${{ inputs.project-path }}
+      env:
+        PROJECT_PATH: ${{ inputs.project-path }}
+        CONFIGURATION: ${{ inputs.configuration }}
+        VERBOSITY: ${{ inputs.verbosity }}
+        NO_RESTORE: ${{ inputs.no-restore }}
+        OUTPUT_PATH: ${{ inputs.output-path }}
+        VERSION: ${{ inputs.version }}
       run: |
-        echo "Building project: ${{ inputs.project-path }}"
-        
-        BUILD_ARGS="--configuration ${{ inputs.configuration }} --verbosity ${{ inputs.verbosity }}"
-        
-        if [ "${{ inputs.no-restore }}" == "true" ]; then
-          BUILD_ARGS="$BUILD_ARGS --no-restore"
+        echo "Building project: $PROJECT_PATH"
+
+        BUILD_ARGS=("$PROJECT_PATH" --configuration "$CONFIGURATION" --verbosity "$VERBOSITY")
+
+        if [ "$NO_RESTORE" == "true" ]; then
+          BUILD_ARGS+=(--no-restore)
         fi
-        
-        if [ -n "${{ inputs.output-path }}" ]; then
-          BUILD_ARGS="$BUILD_ARGS --output ${{ inputs.output-path }}"
-          echo "build-path=${{ inputs.output-path }}" >> $GITHUB_OUTPUT
+
+        if [ -n "$OUTPUT_PATH" ]; then
+          BUILD_ARGS+=(--output "$OUTPUT_PATH")
+          echo "build-path=$OUTPUT_PATH" >> "$GITHUB_OUTPUT"
         fi
-        
-        dotnet build $BUILD_ARGS
+
+        if [ -n "$VERSION" ]; then
+          BUILD_ARGS+=("-p:Version=$VERSION")
+        fi
+
+        dotnet build "${BUILD_ARGS[@]}"

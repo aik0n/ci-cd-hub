@@ -1,5 +1,5 @@
 name: 'Setup .NET SDK'
-description: 'Sets up the .NET SDK with caching support'
+description: 'Sets up the .NET SDK, with NuGet caching when the repository has packages.lock.json files'
 
 inputs:
   dotnet-version:
@@ -7,22 +7,37 @@ inputs:
     required: false
     default: '8.0.x'
   cache-dependencies:
-    description: 'Enable NuGet package caching'
+    description: >
+      Enable NuGet package caching. Caching in actions/setup-dotnet needs
+      packages.lock.json files (dotnet restore --use-lock-file), so it is
+      turned on only when at least one is found.
     required: false
     default: 'true'
 
 runs:
   using: 'composite'
   steps:
+    - name: Detect NuGet lock files
+      id: lock
+      shell: bash
+      run: |
+        if [ "${{ inputs.cache-dependencies }}" == "true" ] && \
+           [ -n "$(find . -name packages.lock.json -not -path '*/node_modules/*' -print -quit)" ]; then
+          echo "cache=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "cache=false" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.cache-dependencies }}" == "true" ]; then
+            echo "::notice::No packages.lock.json found, NuGet caching is skipped."
+          fi
+        fi
+
     - name: Setup .NET SDK ${{ inputs.dotnet-version }}
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: ${{ inputs.dotnet-version }}
-        cache: ${{ inputs.cache-dependencies == 'true' }}
-        cache-dependency-path: |
-          **/*.csproj
-          **/nuget.config
-    
+        cache: ${{ steps.lock.outputs.cache == 'true' }}
+        cache-dependency-path: '**/packages.lock.json'
+
     - name: Display .NET info
       shell: bash
       run: dotnet --info
