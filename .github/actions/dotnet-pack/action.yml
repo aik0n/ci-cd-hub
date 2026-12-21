@@ -1,0 +1,115 @@
+name: 'Pack .NET NuGet Package'
+description: 'Creates NuGet packages (.nupkg) from a .NET project or solution with dotnet pack'
+
+inputs:
+  project-path:
+    description: 'Path to a project or solution file, or to a folder that contains one'
+    required: false
+    default: '.'
+  configuration:
+    description: 'Build configuration (Debug/Release)'
+    required: false
+    default: 'Release'
+  version:
+    description: 'Package version (-p:PackageVersion and -p:Version). Empty keeps the project version.'
+    required: false
+    default: ''
+  output-directory:
+    description: 'Folder the packages are written to'
+    required: false
+    default: 'artifacts/packages'
+  no-build:
+    description: 'Skip the build (use after the dotnet-build action with the same configuration and version)'
+    required: false
+    default: 'true'
+  no-restore:
+    description: 'Skip restore (ignored when no-build is true)'
+    required: false
+    default: 'true'
+  include-symbols:
+    description: 'Also create a symbols package (.snupkg)'
+    required: false
+    default: 'false'
+  force-packable:
+    description: >
+      Pass -p:IsPackable=true. Needed for ASP.NET Core (Microsoft.NET.Sdk.Web)
+      projects, which turn packing off by default.
+    required: false
+    default: 'false'
+  extra-args:
+    description: 'Extra arguments appended to dotnet pack, such as -p:PackageId=My.Id'
+    required: false
+    default: ''
+  verbosity:
+    description: 'MSBuild verbosity level'
+    required: false
+    default: 'minimal'
+
+outputs:
+  package-directory:
+    description: 'Folder that holds the created packages'
+    value: ${{ steps.pack.outputs.package-directory }}
+  package-count:
+    description: 'Number of .nupkg files created'
+    value: ${{ steps.pack.outputs.package-count }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Pack NuGet package
+      id: pack
+      shell: bash
+      env:
+        PROJECT_PATH: ${{ inputs.project-path }}
+        CONFIGURATION: ${{ inputs.configuration }}
+        VERSION: ${{ inputs.version }}
+        OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
+        NO_BUILD: ${{ inputs.no-build }}
+        NO_RESTORE: ${{ inputs.no-restore }}
+        INCLUDE_SYMBOLS: ${{ inputs.include-symbols }}
+        FORCE_PACKABLE: ${{ inputs.force-packable }}
+        EXTRA_ARGS: ${{ inputs.extra-args }}
+        VERBOSITY: ${{ inputs.verbosity }}
+      run: |
+        echo "Packing project: $PROJECT_PATH"
+
+        PACK_ARGS=("$PROJECT_PATH"
+          --configuration "$CONFIGURATION"
+          --output "$OUTPUT_DIRECTORY"
+          --verbosity "$VERBOSITY")
+
+        if [ "$NO_BUILD" == "true" ]; then
+          PACK_ARGS+=(--no-build)
+        elif [ "$NO_RESTORE" == "true" ]; then
+          PACK_ARGS+=(--no-restore)
+        fi
+
+        if [ -n "$VERSION" ]; then
+          PACK_ARGS+=("-p:Version=$VERSION" "-p:PackageVersion=$VERSION")
+        fi
+
+        if [ "$INCLUDE_SYMBOLS" == "true" ]; then
+          PACK_ARGS+=(--include-symbols "-p:SymbolPackageFormat=snupkg")
+        fi
+
+        if [ "$FORCE_PACKABLE" == "true" ]; then
+          PACK_ARGS+=("-p:IsPackable=true")
+        fi
+
+        if [ -n "$EXTRA_ARGS" ]; then
+          read -r -a EXTRA <<< "$EXTRA_ARGS"
+          PACK_ARGS+=("${EXTRA[@]}")
+        fi
+
+        dotnet pack "${PACK_ARGS[@]}"
+
+        COUNT=$(find "$OUTPUT_DIRECTORY" -maxdepth 1 -name '*.nupkg' 2>/dev/null | wc -l)
+        if [ "$COUNT" -eq 0 ]; then
+          echo "::error::No .nupkg was created. If this is an ASP.NET Core project, set force-packable to true or add <IsPackable>true</IsPackable> to the project."
+          exit 1
+        fi
+
+        echo "Created $COUNT package(s):"
+        ls -1 "$OUTPUT_DIRECTORY"
+        echo "package-directory=$OUTPUT_DIRECTORY" >> "$GITHUB_OUTPUT"
+        echo "package-count=$COUNT" >> "$GITHUB_OUTPUT"

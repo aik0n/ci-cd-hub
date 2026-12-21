@@ -1,0 +1,56 @@
+name: 'Push to NuGet'
+description: 'Publishes NuGet packages to a feed'
+
+inputs:
+  package-path:
+    description: 'Path to .nupkg files (supports wildcards)'
+    required: true
+  nuget-source:
+    description: 'NuGet feed URL'
+    required: false
+    default: 'https://api.nuget.org/v3/index.json'
+  api-key:
+    description: 'NuGet API key'
+    required: true
+  skip-duplicate:
+    description: 'Skip pushing if package version already exists'
+    required: false
+    default: 'true'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Push NuGet packages
+      shell: bash
+      env:
+        PACKAGE_PATH: ${{ inputs.package-path }}
+        NUGET_SOURCE: ${{ inputs.nuget-source }}
+        NUGET_API_KEY: ${{ inputs.api-key }}
+        SKIP_DUPLICATE: ${{ inputs.skip-duplicate }}
+      run: |
+        if [ -z "$NUGET_API_KEY" ]; then
+          echo "::error::api-key is empty. Pass the NuGet API key secret to this step."
+          exit 1
+        fi
+
+        echo "Publishing packages from: $PACKAGE_PATH"
+
+        PUSH_ARGS=(--source "$NUGET_SOURCE" --api-key "$NUGET_API_KEY")
+
+        if [ "$SKIP_DUPLICATE" == "true" ]; then
+          PUSH_ARGS+=(--skip-duplicate)
+        fi
+
+        PUSHED=0
+        for package in $PACKAGE_PATH; do
+          if [ -f "$package" ]; then
+            echo "Pushing: $package"
+            dotnet nuget push "$package" "${PUSH_ARGS[@]}"
+            PUSHED=$((PUSHED + 1))
+          fi
+        done
+
+        if [ "$PUSHED" -eq 0 ]; then
+          echo "::error::No package matched $PACKAGE_PATH"
+          exit 1
+        fi
